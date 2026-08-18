@@ -10,7 +10,13 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 
-import { db } from "../../../firebase/firebase";
+import {
+  ref,
+  uploadBytes,
+  getDownloadURL,
+} from "firebase/storage";
+
+import { db, storage } from "../../../firebase/firebase";
 
 export default function AddProductPage() {
   const router = useRouter();
@@ -19,6 +25,7 @@ export default function AddProductPage() {
   const [price, setPrice] = useState("");
   const [oldPrice, setOldPrice] = useState("");
   const [image, setImage] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [rating, setRating] = useState("5");
   const [discount, setDiscount] = useState("0");
   const [category, setCategory] = useState("");
@@ -28,6 +35,42 @@ export default function AddProductPage() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  // ==============================
+  // IMAGE SELECT
+  // ==============================
+
+  const handleImageChange = (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    setError("");
+
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    // Only images
+    if (!file.type.startsWith("image/")) {
+      setError("Please select a valid image file.");
+      return;
+    }
+
+    // Maximum 5 MB
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Image size must be less than 5MB.");
+      return;
+    }
+
+    setImageFile(file);
+
+    // Local preview
+    const previewUrl = URL.createObjectURL(file);
+    setImage(previewUrl);
+  };
+
+  // ==============================
+  // SUBMIT
+  // ==============================
 
   const handleSubmit = async (
     e: React.FormEvent<HTMLFormElement>
@@ -70,8 +113,34 @@ export default function AddProductPage() {
       return;
     }
 
+    if (!imageFile) {
+      setError("Please select a product image.");
+      return;
+    }
+
     try {
       setLoading(true);
+
+      // ==============================
+      // UPLOAD IMAGE TO FIREBASE STORAGE
+      // ==============================
+
+      const fileExtension =
+        imageFile.name.split(".").pop() || "jpg";
+
+      const fileName = `${Date.now()}-${Math.random()
+        .toString(36)
+        .substring(2)}.${fileExtension}`;
+
+      const storageRef = ref(
+        storage,
+        `products/${fileName}`
+      );
+
+      await uploadBytes(storageRef, imageFile);
+
+      // Get public download URL
+      const imageUrl = await getDownloadURL(storageRef);
 
       // ==============================
       // ADD PRODUCT TO FIRESTORE
@@ -84,7 +153,7 @@ export default function AddProductPage() {
 
         oldPrice: Number(oldPrice) || 0,
 
-        image: image.trim(),
+        image: imageUrl,
 
         rating: Number(rating) || 0,
 
@@ -108,7 +177,7 @@ export default function AddProductPage() {
       console.error("Add Product Error:", error);
 
       setError(
-        "Failed to add product. Please check Firebase permissions and try again."
+        "Failed to add product. Please check Firebase Storage and Firestore permissions."
       );
     } finally {
       setLoading(false);
@@ -319,7 +388,7 @@ export default function AddProductPage() {
             />
           </div>
 
-          {/* IMAGE URL */}
+          {/* PRODUCT IMAGE UPLOAD */}
 
           <div className="lg:col-span-2">
 
@@ -327,21 +396,20 @@ export default function AddProductPage() {
               htmlFor="image"
               className="block font-bold mb-2"
             >
-              Product Image URL
+              Product Image *
             </label>
 
             <input
               id="image"
-              type="url"
-              value={image}
-              onChange={(e) => setImage(e.target.value)}
-              placeholder="https://example.com/product.jpg"
+              type="file"
+              accept="image/*"
+              onChange={handleImageChange}
               disabled={loading}
-              className="w-full border rounded-xl p-3 outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-100"
+              className="w-full border rounded-xl p-3 bg-gray-50 cursor-pointer disabled:bg-gray-100"
             />
 
             <p className="text-sm text-gray-500 mt-2">
-              Paste a publicly accessible image URL.
+              Upload JPG, JPEG, PNG, WEBP or other image files. Maximum size: 5MB.
             </p>
 
           </div>
@@ -405,7 +473,7 @@ export default function AddProductPage() {
             IMAGE PREVIEW
         ============================== */}
 
-        {image.trim() && (
+        {image && (
           <div className="mt-8 border-t pt-8">
 
             <h2 className="text-xl font-bold mb-4">
@@ -416,9 +484,6 @@ export default function AddProductPage() {
               src={image}
               alt="Product Preview"
               className="w-full max-w-md h-64 object-cover rounded-xl border"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
             />
 
           </div>
@@ -436,7 +501,7 @@ export default function AddProductPage() {
             className="flex-1 bg-yellow-500 hover:bg-yellow-400 disabled:bg-gray-400 disabled:cursor-not-allowed text-black rounded-xl py-4 font-bold text-lg transition"
           >
             {loading
-              ? "⏳ Adding Product..."
+              ? "⏳ Uploading & Adding Product..."
               : "✅ Add Product"}
           </button>
 
