@@ -1,0 +1,4 @@
+npx create-next-app@latest royelcart
+cd royelcart
+npm install
+npm run dev
